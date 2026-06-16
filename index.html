@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>QR Code Generator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0B0B0B;
+      --surface:   #161616;
+      --glass:     rgba(255,255,255,0.04);
+      --border:    rgba(192,192,192,0.18);
+      --silver:    #C0C0C0;
+      --silver-hi: #E8E8E8;
+      --white:     #FFFFFF;
+      --glow:      rgba(192,192,192,0.12);
+      --radius:    16px;
+    }
+
+    html, body {
+      min-height: 100vh;
+      background: var(--bg);
+      font-family: 'Inter', system-ui, sans-serif;
+      color: var(--white);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ─── noise texture overlay ─── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 0;
+    }
+
+    .page {
+      position: relative; z-index: 1;
+      width: 100%; max-width: 520px;
+      padding: 48px 24px 64px;
+      display: flex; flex-direction: column; align-items: center; gap: 32px;
+    }
+
+    /* ─── header ─── */
+    .header { text-align: center; }
+    .header-badge {
+      display: inline-block;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.2em;
+      text-transform: uppercase; color: var(--silver);
+      border: 1px solid var(--border);
+      padding: 4px 14px; border-radius: 99px;
+      margin-bottom: 16px;
+      background: var(--glass);
+    }
+    .header h1 {
+      font-size: clamp(28px, 6vw, 40px);
+      font-weight: 900; letter-spacing: -0.03em;
+      background: linear-gradient(135deg, var(--white) 0%, var(--silver) 60%, #888 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+      line-height: 1.1;
+    }
+    .header p {
+      margin-top: 10px;
+      font-size: 13px; color: #666; font-weight: 400; letter-spacing: 0.01em;
+    }
+
+    /* ─── card ─── */
+    .card {
+      width: 100%;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.03), 0 8px 40px rgba(0,0,0,0.6);
+    }
+
+    /* ─── label ─── */
+    label {
+      display: block;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--silver);
+      margin-bottom: 8px;
+    }
+
+    /* ─── input ─── */
+    .input-wrap { position: relative; }
+    input[type="text"] {
+      width: 100%;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      font-size: 15px; font-family: inherit; color: var(--white);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input[type="text"]::placeholder { color: #444; }
+    input[type="text"]:focus {
+      border-color: var(--silver);
+      box-shadow: 0 0 0 3px var(--glow);
+    }
+
+    /* ─── generate button ─── */
+    .btn-generate {
+      margin-top: 16px; width: 100%;
+      padding: 15px;
+      background: linear-gradient(135deg, #2a2a2a 0%, #1a1a1a 100%);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--silver-hi);
+      font-size: 14px; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative; overflow: hidden;
+    }
+    .btn-generate::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(192,192,192,0.08), transparent);
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .btn-generate:hover { border-color: var(--silver); box-shadow: 0 0 20px var(--glow); }
+    .btn-generate:hover::after { opacity: 1; }
+    .btn-generate:active { transform: scale(0.98); }
+
+    /* ─── preview area ─── */
+    .preview-card {
+      width: 100%;
+      display: flex; flex-direction: column; align-items: center;
+      gap: 24px;
+    }
+
+    .qr-frame {
+      position: relative;
+      width: 280px; height: 280px;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 0 40px var(--glow), inset 0 0 30px rgba(0,0,0,0.4);
+    }
+    .qr-frame canvas { border-radius: 8px; display: block; }
+
+    /* corner accents */
+    .qr-frame::before, .qr-frame::after {
+      content: '';
+      position: absolute;
+      width: 20px; height: 20px;
+      border-color: var(--silver);
+      border-style: solid;
+    }
+    .qr-frame::before {
+      top: 10px; left: 10px;
+      border-width: 2px 0 0 2px;
+      border-radius: 4px 0 0 0;
+    }
+    .qr-frame::after {
+      bottom: 10px; right: 10px;
+      border-width: 0 2px 2px 0;
+      border-radius: 0 0 4px 0;
+    }
+
+    .qr-placeholder {
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      color: #333;
+    }
+    .qr-placeholder svg { opacity: 0.3; }
+    .qr-placeholder span { font-size: 12px; letter-spacing: 0.05em; }
+
+    /* hidden qr container used by qrcodejs */
+    #qr-raw { display: none; }
+
+    /* ─── logo upload ─── */
+    .logo-section { width: 100%; }
+    .logo-upload-btn {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      width: 100%;
+      padding: 13px;
+      background: transparent;
+      border: 1px dashed rgba(192,192,192,0.25);
+      border-radius: 10px;
+      color: var(--silver);
+      font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .logo-upload-btn:hover {
+      border-color: var(--silver);
+      background: rgba(192,192,192,0.04);
+    }
+    input[type="file"] { display: none; }
+
+    .logo-preview-wrap {
+      display: none;
+      align-items: center; gap: 12px;
+      margin-top: 12px;
+      padding: 10px 14px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .logo-preview-wrap.visible { display: flex; }
+    .logo-thumb {
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .logo-name {
+      flex: 1; font-size: 12px; color: var(--silver); overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap;
+    }
+    .logo-remove {
+      background: none; border: none;
+      color: #555; cursor: pointer; font-size: 18px; line-height: 1;
+      transition: color 0.2s; padding: 2px;
+    }
+    .logo-remove:hover { color: #aaa; }
+
+    /* ─── download button ─── */
+    .btn-download {
+      width: 100%;
+      padding: 16px;
+      background: linear-gradient(135deg, #C0C0C0 0%, #888 50%, #C0C0C0 100%);
+      background-size: 200% 100%;
+      border: none; border-radius: 10px;
+      color: #0B0B0B;
+      font-size: 14px; font-weight: 800; letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.3s;
+      box-shadow: 0 4px 20px rgba(192,192,192,0.15);
+      display: none;
+    }
+    .btn-download.visible { display: block; }
+    .btn-download:hover {
+      background-position: 100% 0;
+      box-shadow: 0 6px 30px rgba(192,192,192,0.25);
+      transform: translateY(-1px);
+    }
+    .btn-download:active { transform: translateY(0); }
+
+    /* ─── footer ─── */
+    .footer {
+      margin-top: 8px;
+      font-size: 11px; color: #333; letter-spacing: 0.06em; text-align: center;
+    }
+
+    /* ─── responsive ─── */
+    @media (max-width: 420px) {
+      .page { padding: 32px 16px 48px; }
+      .qr-frame { width: 240px; height: 240px; }
+      .card { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-badge">QR Generator</div>
+    <h1>Generate Your<br>QR Code</h1>
+    <p>Masukkan teks atau URL · Tambah logo opsional · Unduh PNG</p>
+  </div>
+
+  <!-- Input Card -->
+  <div class="card" style="width:100%">
+    <label for="qr-input">Teks / URL</label>
+    <div class="input-wrap">
+      <input type="text" id="qr-input" placeholder="https://example.com atau teks apapun…" autocomplete="off" />
+    </div>
+    <button class="btn-generate" id="btn-gen">&#9632; &nbsp;Generate QR Code</button>
+  </div>
+
+  <!-- Preview + Logo + Download -->
+  <div class="preview-card card">
+
+    <!-- QR Frame -->
+    <div class="qr-frame" id="qr-frame">
+      <div class="qr-placeholder" id="qr-placeholder">
+        <!-- QR icon placeholder -->
+        <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2" y="2" width="24" height="24" rx="3" stroke="#C0C0C0" stroke-width="2"/>
+          <rect x="8" y="8" width="12" height="12" rx="1" fill="#C0C0C0"/>
+          <rect x="38" y="2" width="24" height="24" rx="3" stroke="#C0C0C0" stroke-width="2"/>
+          <rect x="44" y="8" width="12" height="12" rx="1" fill="#C0C0C0"/>
+          <rect x="2" y="38" width="24" height="24" rx="3" stroke="#C0C0C0" stroke-width="2"/>
+          <rect x="8" y="44" width="12" height="12" rx="1" fill="#C0C0C0"/>
+          <rect x="38" y="38" width="6" height="6" rx="1" fill="#C0C0C0"/>
+          <rect x="50" y="38" width="6" height="6" rx="1" fill="#C0C0C0"/>
+          <rect x="38" y="50" width="6" height="6" rx="1" fill="#C0C0C0"/>
+          <rect x="50" y="50" width="6" height="6" rx="1" fill="#C0C0C0"/>
+        </svg>
+        <span>QR Code akan muncul di sini</span>
+      </div>
+      <!-- Final composited canvas -->
+      <canvas id="qr-final" style="display:none; border-radius:8px;"></canvas>
+    </div>
+
+    <!-- Hidden qrcodejs target -->
+    <div id="qr-raw"></div>
+
+    <!-- Logo Upload -->
+    <div class="logo-section" style="width:100%">
+      <label>Logo (Opsional)</label>
+      <label class="logo-upload-btn" for="logo-input">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        Upload Gambar Logo
+      </label>
+      <input type="file" id="logo-input" accept="image/*" />
+
+      <div class="logo-preview-wrap" id="logo-preview-wrap">
+        <img id="logo-thumb" class="logo-thumb" src="" alt="logo" />
+        <span class="logo-name" id="logo-name"></span>
+        <button class="logo-remove" id="logo-remove" title="Hapus logo">×</button>
+      </div>
+    </div>
+
+    <!-- Download -->
+    <button class="btn-download" id="btn-download">⬇ &nbsp;Download PNG</button>
+  </div>
+
+  <div class="footer">Client-side only · No data sent to server · &copy; 2026</div>
+</div>
+
+<script>
+  /* ═══════════════════════════════════════════
+     State
+  ═══════════════════════════════════════════ */
+  let logoDataURL = null;
+  let qrGenerated = false;
+
+  const inputEl       = document.getElementById('qr-input');
+  const btnGen        = document.getElementById('btn-gen');
+  const qrRaw         = document.getElementById('qr-raw');
+  const qrFinal       = document.getElementById('qr-final');
+  const qrPlaceholder = document.getElementById('qr-placeholder');
+  const logoInput     = document.getElementById('logo-input');
+  const logoWrap      = document.getElementById('logo-preview-wrap');
+  const logoThumb     = document.getElementById('logo-thumb');
+  const logoName      = document.getElementById('logo-name');
+  const logoRemove    = document.getElementById('logo-remove');
+  const btnDownload   = document.getElementById('btn-download');
+
+  /* ═══════════════════════════════════════════
+     Logo Upload
+  ═══════════════════════════════════════════ */
+  logoInput.addEventListener('change', function () {
+    const file = this.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      logoDataURL = e.target.result;
+      logoThumb.src = logoDataURL;
+      logoName.textContent = file.name;
+      logoWrap.classList.add('visible');
+      if (qrGenerated) renderFinal();
+    };
+    reader.readAsDataURL(file);
+  });
+
+  logoRemove.addEventListener('click', () => {
+    logoDataURL = null;
+    logoInput.value = '';
+    logoThumb.src = '';
+    logoName.textContent = '';
+    logoWrap.classList.remove('visible');
+    if (qrGenerated) renderFinal();
+  });
+
+  /* ═══════════════════════════════════════════
+     Generate
+  ═══════════════════════════════════════════ */
+  btnGen.addEventListener('click', generateQR);
+  inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') generateQR(); });
+
+  function generateQR() {
+    const text = inputEl.value.trim();
+    if (!text) {
+      shake(inputEl);
+      return;
+    }
+    qrRaw.innerHTML = '';
+
+    // qrcodejs renders into a hidden div, we grab the canvas from it
+    new QRCode(qrRaw, {
+      text: text,
+      width: 256,
+      height: 256,
+      colorDark: '#000000',
+      colorLight: '#ffffff',
+      correctLevel: QRCode.CorrectLevel.H   // High for logo overlay
+    });
+
+    // qrcodejs may be async on some browsers — use a short delay
+    setTimeout(renderFinal, 80);
+  }
+
+  /* ═══════════════════════════════════════════
+     Composite: QR + optional circular logo
+  ═══════════════════════════════════════════ */
+  function renderFinal() {
+    const srcCanvas = qrRaw.querySelector('canvas');
+    if (!srcCanvas) return;
+
+    const SIZE = 256;
+    const ctx  = qrFinal.getContext('2d');
+    qrFinal.width  = SIZE;
+    qrFinal.height = SIZE;
+
+    // Draw the QR
+    ctx.drawImage(srcCanvas, 0, 0, SIZE, SIZE);
+
+    if (logoDataURL) {
+      const img = new Image();
+      img.onload = () => {
+        const LOGO_RATIO = 0.22;          // logo = 22% of QR size
+        const lw = SIZE * LOGO_RATIO;
+        const lh = SIZE * LOGO_RATIO;
+        const lx = (SIZE - lw) / 2;
+        const ly = (SIZE - lh) / 2;
+        const r  = lw / 2;
+
+        // White circular backing (so QR modules behind logo are hidden)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(lx + r, ly + r, r + 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+
+        // Clip to circle and draw logo
+        ctx.beginPath();
+        ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, lx, ly, lw, lh);
+        ctx.restore();
+        showFinal();
+      };
+      img.src = logoDataURL;
+    } else {
+      showFinal();
+    }
+  }
+
+  function showFinal() {
+    qrPlaceholder.style.display = 'none';
+    qrFinal.style.display       = 'block';
+    btnDownload.classList.add('visible');
+    qrGenerated = true;
+  }
+
+  /* ═══════════════════════════════════════════
+     Download
+  ═══════════════════════════════════════════ */
+  btnDownload.addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'qrcode.png';
+    link.href = qrFinal.toDataURL('image/png');
+    link.click();
+  });
+
+  /* ═══════════════════════════════════════════
+     Shake animation for empty input
+  ═══════════════════════════════════════════ */
+  function shake(el) {
+    el.style.transition = 'none';
+    el.style.borderColor = 'rgba(192,192,192,0.6)';
+    const frames = [
+      { transform: 'translateX(0)' },
+      { transform: 'translateX(-6px)' },
+      { transform: 'translateX(6px)' },
+      { transform: 'translateX(-4px)' },
+      { transform: 'translateX(4px)' },
+      { transform: 'translateX(0)' },
+    ];
+    el.animate(frames, { duration: 320, easing: 'ease-in-out' });
+    setTimeout(() => { el.style.borderColor = ''; }, 400);
+  }
+</script>
+</body>
+</html>
